@@ -124,6 +124,23 @@
     if (location.hash === hash) route(); else location.hash = hash;
   };
 
+  // ---------- backup import (used by setup and settings) ----------
+  async function importBackup(file, { ask = true } = {}) {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.version !== 1 || !Array.isArray(data.scenes) || !Array.isArray(data.characters)) throw new Error('bad');
+      if (ask && !confirm('Replace everything on this device with this backup?')) return;
+      state = { ...blank(), ...data, settings: { ...defaultSettings(), ...(data.settings || {}) } };
+      save();
+      const n = state.scenes.reduce((k, s) => k + myEntries(s).length, 0);
+      toast(`Backup restored: ${plural(n, 'line')} of yours`);
+      go('#/');
+    } catch (err) {
+      toast("That file isn't a Line Drill backup.");
+    }
+  }
+
   // ---------- setup ----------
   function renderSetup() {
     const chars = state.characters.join('\n');
@@ -142,6 +159,12 @@
           <select id="s-me"></select>
         </label>
         <button class="btn primary block" id="s-go">${state.me ? 'Save' : 'Get started'}</button>
+        ${state.me ? '' : `<div class="restore">
+          <p class="muted small">Already entered lines on another device? Export a backup
+            there (Settings → Export backup), send the file here, then:</p>
+          <label class="btn block">Restore from a backup
+            <input type="file" id="s-import" accept="application/json,.json" hidden></label>
+        </div>`}
       </main>`;
     const charsEl = document.getElementById('s-chars');
     const meEl = document.getElementById('s-me');
@@ -154,6 +177,8 @@
         ? list.map((c) => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')
         : '<option value="">Add characters first</option>';
     };
+    const imp = document.getElementById('s-import');
+    if (imp) imp.onchange = (e) => importBackup(e.target.files[0], { ask: false });
     charsEl.addEventListener('input', fillMe);
     fillMe();
     document.getElementById('s-go').onclick = () => {
@@ -755,21 +780,7 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     };
-    document.getElementById('import').onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      try {
-        const data = JSON.parse(await file.text());
-        if (data.version !== 1 || !Array.isArray(data.scenes) || !Array.isArray(data.characters)) throw new Error('bad');
-        if (!confirm('Replace everything on this device with this backup?')) return;
-        state = { ...blank(), ...data, settings: { ...defaultSettings(), ...(data.settings || {}) } };
-        save();
-        toast('Backup restored');
-        go('#/');
-      } catch (err) {
-        toast("That file isn't a Line Drill backup.");
-      }
-    };
+    document.getElementById('import').onchange = (e) => importBackup(e.target.files[0]);
     document.getElementById('reset-progress').onclick = () => {
       if (!confirm('Clear all got-it/missed history? Your lines stay.')) return;
       state.progress = {};

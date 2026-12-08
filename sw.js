@@ -1,5 +1,5 @@
 // Offline support: cache the app shell. Your lines live in localStorage, not here.
-const CACHE = 'line-drill-v1';
+const CACHE = 'line-drill-v2';
 const FILES = [
   './',
   './index.html',
