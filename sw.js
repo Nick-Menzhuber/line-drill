@@ -1,11 +1,15 @@
 // Offline support: cache the app shell. Your lines live in localStorage, not here.
-const CACHE = 'line-drill-v2';
+const CACHE = 'line-drill-v3';
 const FILES = [
   './',
   './index.html',
   './app.js',
   './style.css',
   './manifest.webmanifest',
+  './fonts/CourierPrime-Regular.woff2',
+  './fonts/CourierPrime-Bold.woff2',
+  './fonts/CourierPrime-Italic.woff2',
+  './fonts/CourierPrime-BoldItalic.woff2',
   './icons/icon.svg',
   './icons/icon-180.png',
   './icons/icon-192.png',

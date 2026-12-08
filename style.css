@@ -1,3 +1,9 @@
+/* Courier Prime, (c) The Courier Prime Project Authors, SIL Open Font License 1.1 (fonts/OFL.txt) */
+@font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Regular.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Bold.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-BoldItalic.woff2) format("woff2"); font-weight: 700; font-style: italic; font-display: swap; }
+
 :root {
   --bg: #f6f4ef;
   --surface: #ffffff;
@@ -15,6 +21,9 @@
   --c2: #3d7a6b;
   --c3: #8a6d2f;
   --radius: 14px;
+  --font-clean: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-type: "Courier Prime", "Courier New", Courier, monospace;
+  --font: var(--font-type);
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -43,7 +52,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: 17px/1.45 var(--font);
   -webkit-tap-highlight-color: transparent;
 }
 h1, h2 { margin: 0; font-weight: 650; }
@@ -215,11 +224,15 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .yours .who { display: block; margin-bottom: 6px; }
 .hidden-line { margin: 0; color: var(--muted); font-style: italic; }
 .line { margin: 0; font-size: 1.15rem; }
-.line.letters { letter-spacing: .03em; word-spacing: .25em; font-size: 1.2rem; }
+.line.letters { font-size: 1.2rem; }
+html.font-clean { --font: var(--font-clean); }
+html.font-clean .line.letters { letter-spacing: .03em; word-spacing: .25em; }
+/* Typewriter mode: tighter caps labels, no faux-bold weights between 400 and 700 */
+html:not(.font-clean) .who { letter-spacing: .02em; font-size: .85rem; }
 .drill-actions { display: flex; gap: 10px; position: sticky; bottom: calc(env(safe-area-inset-bottom) + 10px); }
 
 .score { text-align: center; padding: 30px 0 10px; }
-.big-num { font-size: 3rem; font-weight: 750; }
+.big-num { font-size: 3rem; font-weight: 700; }
 
 .chars { list-style: none; margin: 0; padding: 0; }
 .chars li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }

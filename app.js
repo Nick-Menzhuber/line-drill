@@ -28,6 +28,7 @@
   const defaultSettings = () => ({
     cueLines: 1,          // how many spoken lines of context before your line
     showDirections: true, // show stage directions in drill context
+    font: 'typewriter',   // 'typewriter' | 'clean'
     startWith: 'hidden',  // 'hidden' | 'letters'
     order: 'inorder',     // 'inorder' | 'shuffle' | 'weakest'
   });
@@ -109,10 +110,15 @@
     return `c${(i < 0 ? 0 : i) % 4}`;
   }
 
+  function applyFont() {
+    document.documentElement.classList.toggle('font-clean', state.settings.font === 'clean');
+  }
+
   // ---------- router ----------
   function route() {
     const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
     if (a !== 'drill') session = null; // leaving a drill ends it
+    applyFont();
     if (!state.me || a === 'setup') return renderSetup();
     if (a === 'scene' && c === 'edit' && sceneById(b)) return renderEdit(b);
     if (a === 'drill' && (b === 'all' || sceneById(b))) return renderDrill(b);
@@ -708,6 +714,12 @@
           <label class="field">You're playing
             <select id="me">${state.characters.map((c) => `<option ${c === state.me ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
           </label>
+          <div class="field">Font
+            <div class="seg" id="font-seg">
+              <button type="button" data-val="typewriter" class="${state.settings.font !== 'clean' ? 'on' : ''}">Typewriter</button>
+              <button type="button" data-val="clean" class="${state.settings.font === 'clean' ? 'on' : ''}" style="font-family:var(--font-clean)">Clean</button>
+            </div>
+          </div>
           <label class="check"><input type="checkbox" id="dirs" ${state.settings.showDirections ? 'checked' : ''}>
             Show stage directions while drilling</label>
         </section>
@@ -742,6 +754,14 @@
 
     document.getElementById('title').onchange = (e) => { state.title = e.target.value.trim() || 'My play'; save(); };
     document.getElementById('me').onchange = (e) => { state.me = e.target.value; save(); renderSettings(); };
+    document.getElementById('font-seg').onclick = (e) => {
+      const b = e.target.closest('[data-val]');
+      if (!b) return;
+      state.settings.font = b.dataset.val;
+      save();
+      applyFont();
+      renderSettings();
+    };
     document.getElementById('dirs').onchange = (e) => { state.settings.showDirections = e.target.checked; save(); };
 
     app.querySelectorAll('[data-rename]').forEach((b) => b.onclick = () => {

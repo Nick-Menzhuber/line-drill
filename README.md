@@ -34,6 +34,12 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
+## Credits
+
+Script text is set in [Courier Prime](https://quoteunquoteapps.com/courierprime/), © The Courier Prime
+Project Authors, used under the SIL Open Font License 1.1 (see `fonts/OFL.txt`).
+Switch to a plain sans-serif font in Settings → Font → Clean.
+
 ## Ideas for later
 
 - Sentence-by-sentence drilling for long speeches
