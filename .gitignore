@@ -1,0 +1,4 @@
+# Never commit script text or backups
+*.json
+!manifest.webmanifest
+.DS_Store
