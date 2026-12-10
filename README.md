@@ -2,12 +2,19 @@
 
 A small phone-friendly web app for memorizing lines.
 
-You type in your own lines and the cue before each one, then drill them:
+You type in your own lines and the cue before each one, then learn and drill them:
 
-- **Cue mode:** see the line(s) before yours, say your line, tap to check, and mark *Got it* or *Missed it*.
-- **First letters:** a hint that shows only the first letter of each word ("Not a wink" → "N a w").
-- **Order:** in order, shuffled, or weakest first (lines you missed last time come up first).
-- **Progress:** each scene shows how many of your lines are solid (two clean runs in a row).
+- **Script formatting:** put `*asterisks*` around words the script has in italics, and
+  `(parentheses)` around stage directions inside a line. The composer has **Italic** and
+  **Direction** buttons for both.
+- **Run lines:** read the scene as a script with your lines covered, or shown as first
+  letters. Tap a line to uncover it. No scoring.
+- **Drill:** see the line(s) before yours, say your line, check it, then grade it:
+  **Missed**, **Close** (a few words off) or **Got it**. If you peeked at the first-letters
+  hint, a "Got it" is recorded as a partial.
+- **Order:** in order, shuffled, or weakest first (missed, then close, then hinted).
+- **Progress:** a line is *solid* after two clean runs in a row. Anything partial is
+  *shaky*. Each scene shows its solid, shaky, missed and not-yet-drilled counts.
 
 ## Privacy: no script text in this repo
 

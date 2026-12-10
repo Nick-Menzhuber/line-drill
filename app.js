@@ -31,6 +31,7 @@
     font: 'typewriter',   // 'typewriter' | 'clean'
     startWith: 'hidden',  // 'hidden' | 'letters'
     order: 'inorder',     // 'inorder' | 'shuffle' | 'weakest'
+    runCover: 'hidden',   // Run lines: 'hidden' | 'letters' | 'shown'
   });
   const blank = () => ({
     version: 1, title: '', characters: [], me: '', scenes: [], progress: {},
@@ -66,15 +67,19 @@
   const isMine = (e) => e.speaker && e.speaker === state.me;
   const myEntries = (scene) => scene.entries.filter(isMine);
 
+  // Grades: 'got' (clean), 'hint' (got it with first letters), 'close' (a few words off), 'missed'.
+  // A line is solid after two clean runs in a row; anything in between is shaky.
+  function lineStatus(id) {
+    const p = state.progress[id];
+    if (!p) return 'unseen';
+    if (p.last === 'missed') return 'missed';
+    if (p.last === 'got' && p.streak >= 2) return 'solid';
+    return 'shaky';
+  }
   function stats(entries) {
-    let solid = 0, missed = 0, unseen = 0;
-    for (const e of entries) {
-      const p = state.progress[e.id];
-      if (!p) unseen++;
-      else if (p.last === 'missed') missed++;
-      else if (p.streak >= 2) solid++;
-    }
-    return { total: entries.length, solid, missed, unseen };
+    const st = { total: entries.length, solid: 0, shaky: 0, missed: 0, unseen: 0 };
+    for (const e of entries) st[lineStatus(e.id)]++;
+    return st;
   }
 
   // ---------- text helpers ----------
@@ -91,17 +96,38 @@
     if (last < text.length) out.push({ paren: false, text: text.slice(last) });
     return out;
   }
+  // Split spoken text into [{em:bool, text}]: *like this* means italics (the playwright's emphasis).
+  function emphParts(text) {
+    const out = [];
+    const re = /\*([^*]+)\*/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) out.push({ em: false, text: text.slice(last, m.index) });
+      out.push({ em: true, text: m[1] });
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push({ em: false, text: text.slice(last) });
+    return out;
+  }
   const firstLetters = (s) => s.replace(/[\p{L}\p{N}][\p{L}\p{N}'’]*/gu, (w) => w[0]);
+  const wordsIn = (s) => s.replace(/\*/g, '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  const hasInlineDirection = (text) => segments(text).some((x) => x.paren);
+  // mode: 'full' (default) | 'letters' (first letters only) | 'blank' (word-count gaps, directions kept)
   function renderLine(text, mode) {
     return segments(text).map((seg) => {
-      if (seg.paren) return `<em class="paren">${esc(seg.text)}</em>`;
-      if (mode === 'letters') return esc(firstLetters(seg.text));
-      return esc(seg.text);
+      if (seg.paren) return `<em class="paren">${esc(seg.text.replace(/\*/g, ''))}</em>`;
+      if (mode === 'blank') {
+        const n = wordsIn(seg.text);
+        return n ? ` <span class="blank">${plural(n, 'word')}</span> ` : '';
+      }
+      return emphParts(seg.text).map((part) => {
+        const t = esc(mode === 'letters' ? firstLetters(part.text) : part.text);
+        return part.em ? `<em class="emph">${t}</em>` : t;
+      }).join('');
     }).join('');
   }
   const wordCount = (text) => segments(text)
-    .filter((s) => !s.paren).map((s) => s.text).join(' ')
-    .split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+    .filter((x) => !x.paren).reduce((n, x) => n + wordsIn(x.text), 0);
 
   function speakerClass(name) {
     if (!name) return 'dir';
@@ -122,6 +148,7 @@
     if (!state.me || a === 'setup') return renderSetup();
     if (a === 'scene' && c === 'edit' && sceneById(b)) return renderEdit(b);
     if (a === 'drill' && (b === 'all' || sceneById(b))) return renderDrill(b);
+    if (a === 'run' && sceneById(b)) return renderRun(b);
     if (a === 'settings') return renderSettings();
     return renderHome();
   }
@@ -220,16 +247,21 @@
         <ul class="scenes">
           ${state.scenes.map((s) => {
             const st = stats(myEntries(s));
-            const pct = st.total ? Math.round((st.solid / st.total) * 100) : 0;
+            const pct = (n) => (st.total ? (n / st.total) * 100 : 0);
+            const parts = [[st.solid, 'solid'], [st.shaky, 'shaky'], [st.missed, 'missed last time'], [st.unseen, 'not drilled']]
+              .filter(([n]) => n).map(([n, label]) => `${n} ${label}`);
             return `<li class="card">
               <div class="card-head">
                 <h2>${esc(s.name)}</h2>
                 <span class="muted">${plural(st.total, 'line')}</span>
               </div>
-              <div class="meter" title="${pct}% solid"><span style="width:${pct}%"></span></div>
-              <p class="muted small">${st.solid} solid · ${st.missed} missed last time · ${st.unseen} not drilled</p>
+              <div class="meter" title="${Math.round(pct(st.solid))}% solid">
+                <span class="solid" style="width:${pct(st.solid)}%"></span><span class="shaky" style="width:${pct(st.shaky)}%"></span>
+              </div>
+              <p class="muted small">${parts.join(' · ') || 'No lines of yours yet'}</p>
               <div class="row">
                 <a class="btn" href="#/scene/${s.id}/edit">Edit</a>
+                <a class="btn ${s.entries.length ? '' : 'disabled'}" href="#/run/${s.id}">Run lines</a>
                 <a class="btn primary ${st.total ? '' : 'disabled'}" href="#/drill/${s.id}">Drill</a>
               </div>
             </li>`;
@@ -265,6 +297,7 @@
       </header>
       <div class="menu" id="menu" hidden>
         <button type="button" data-menu="paste">Paste lines in bulk</button>
+        <button type="button" data-menu="run">Run lines</button>
         <button type="button" data-menu="drill">Drill this scene</button>
         <button type="button" data-menu="delete" class="danger">Delete this scene</button>
       </div>
@@ -277,6 +310,11 @@
       <form class="composer" id="composer" autocomplete="off">
         <div class="composer-mode" id="mode"></div>
         <div class="chips" id="chips"></div>
+        <div class="fmt" id="fmt">
+          <button type="button" class="fmt-btn" data-fmt="em" aria-label="Italic"><em>I</em> Italic</button>
+          <button type="button" class="fmt-btn" data-fmt="dir" aria-label="Insert a stage direction">( ) Direction</button>
+          <span class="fmt-tip muted">select words first</span>
+        </div>
         <div class="composer-row">
           <textarea id="text" rows="2" placeholder="Type a line…" enterkeyhint="done"></textarea>
           <button class="btn primary" id="add" type="submit">Add</button>
@@ -292,7 +330,8 @@
           <h2>Paste lines</h2>
           <p class="muted small">One line per row, starting with the character name, like
             <code>${esc(state.me)}. Your line here.</code> Rows in parentheses become stage
-            directions. Any other row is joined onto the line before it.</p>
+            directions. Any other row is joined onto the line before it.
+            Put *asterisks* around words that are in italics.</p>
           <textarea id="paste-text" rows="10"></textarea>
           <div class="row">
             <button class="btn" value="cancel">Cancel</button>
@@ -364,6 +403,37 @@
       textEl.focus();
     });
     addBtn.addEventListener('mousedown', (ev) => ev.preventDefault());
+
+    // Formatting: wrap the selection in *italics* or insert an inline (direction).
+    const fmtEl = document.getElementById('fmt');
+    fmtEl.addEventListener('mousedown', (ev) => ev.preventDefault());
+    fmtEl.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-fmt]');
+      if (!b) return;
+      const v = textEl.value;
+      let start = textEl.selectionStart, end = textEl.selectionEnd;
+      // Don't wrap stray spaces picked up by a double-tap selection.
+      while (start < end && v[start] === ' ') start++;
+      while (end > start && v[end - 1] === ' ') end--;
+      const sel = v.slice(start, end);
+      if (b.dataset.fmt === 'em') {
+        if (v[start - 1] === '*' && v[end] === '*') { // already italic: undo
+          textEl.value = v.slice(0, start - 1) + sel + v.slice(end + 1);
+          textEl.setSelectionRange(start - 1, end - 1);
+        } else {
+          textEl.value = v.slice(0, start) + '*' + sel + '*' + v.slice(end);
+          textEl.setSelectionRange(start + 1, end + 1);
+        }
+      } else {
+        const inner = sel || 'A brief pause.';
+        const pre = start > 0 && !/\s$/.test(v.slice(0, start)) ? ' (' : '(';
+        const post = end < v.length && !/^\s/.test(v.slice(end)) ? ') ' : ')';
+        textEl.value = v.slice(0, start) + pre + inner + post + v.slice(end);
+        const a = start + pre.length;
+        textEl.setSelectionRange(a, a + inner.length); // placeholder is selected: just type over it
+      }
+      textEl.focus();
+    });
 
     textEl.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -452,6 +522,8 @@
       if (choice === 'paste') {
         document.getElementById('paste-text').value = '';
         document.getElementById('paste-dlg').showModal();
+      } else if (choice === 'run') {
+        go(`#/run/${scene.id}`);
       } else if (choice === 'drill') {
         go(`#/drill/${scene.id}`);
       } else if (choice === 'delete') {
@@ -527,11 +599,12 @@
       return a;
     }
     if (order === 'weakest') {
+      const rank = { missed: 0, close: 1, hint: 3 };
       const score = (it) => {
         const p = state.progress[it.scene.entries[it.idx].id];
-        if (!p) return 1;            // never drilled
-        if (p.last === 'missed') return 0; // missed last time: first
-        return 2 + p.streak;         // the more solid, the later
+        if (!p) return 2;                          // never drilled
+        if (p.last in rank) return rank[p.last];   // missed, then close, then hinted
+        return 4 + p.streak;                       // clean: the more solid, the later
       };
       return items.map((it, i) => ({ it, i, s: score(it) }))
         .sort((a, b) => a.s - b.s || a.i - b.i).map((x) => x.it);
@@ -585,6 +658,7 @@
       items: orderItems(items, state.settings.order),
       i: 0,
       stage: state.settings.startWith,
+      hinted: state.settings.startWith === 'letters',
       results: [],
     });
     renderDrill(sceneKey);
@@ -635,19 +709,26 @@
         <div class="yours ${stage}" id="yours">
           <span class="who me">${esc(state.me)}</span>
           ${stage === 'hidden'
-            ? `<p class="hidden-line">Say your line… <span class="muted small">(${plural(words, 'word')})</span></p>`
+            ? `<p class="hidden-line">Say your line… <span class="muted small">(${plural(words, 'word')})</span></p>
+               ${hasInlineDirection(entry.text) ? `<p class="line blanked">${renderLine(entry.text, 'blank')}</p>` : ''}`
             : `<p class="line ${stage}">${renderLine(entry.text, stage === 'letters' ? 'letters' : 'full')}</p>`}
         </div>
+        ${stage === 'revealed' ? `<p class="grade-q muted small">How did it go?${session.hinted ? ' You used the first-letters hint, so “Got it” counts as a partial.' : ''}</p>` : ''}
         <div class="drill-actions">
           ${stage === 'revealed'
-            ? `<button class="btn big miss" id="missed">Missed it</button>
-               <button class="btn big got" id="got">Got it</button>`
+            ? `<button class="btn big miss" id="missed">Missed</button>
+               <button class="btn big close" id="close">Close<small>a few words off</small></button>
+               <button class="btn big got" id="got">Got it${session.hinted ? '<small>with hint</small>' : ''}</button>`
             : `${stage === 'hidden' ? '<button class="btn big" id="hint">First letters</button>' : ''}
                <button class="btn big primary" id="reveal">Show line</button>`}
         </div>
       </main>`;
 
-    const setStage = (s) => { session.stage = s; renderDrillCard(sceneKey); };
+    const setStage = (s) => {
+      if (s === 'letters') session.hinted = true;
+      session.stage = s;
+      renderDrillCard(sceneKey);
+    };
     const hint = document.getElementById('hint');
     if (hint) hint.onclick = () => setStage('letters');
     const reveal = document.getElementById('reveal');
@@ -655,9 +736,12 @@
     if (stage !== 'revealed') {
       document.getElementById('yours').onclick = () => setStage(stage === 'hidden' ? 'letters' : 'revealed');
     }
-    const mark = (result) => {
-      const p = state.progress[entry.id] || { got: 0, missed: 0, streak: 0 };
-      if (result === 'got') { p.got++; p.streak++; } else { p.missed++; p.streak = 0; }
+    const mark = (grade) => {
+      const result = grade === 'got' && session.hinted ? 'hint' : grade;
+      const p = state.progress[entry.id] || {};
+      for (const k of ['got', 'hint', 'close', 'missed', 'streak']) p[k] = p[k] || 0;
+      p[result]++;
+      p.streak = result === 'got' ? p.streak + 1 : 0; // only clean runs build toward "solid"
       p.last = result;
       p.at = Date.now();
       state.progress[entry.id] = p;
@@ -665,6 +749,7 @@
       session.results.push({ item, result });
       session.i++;
       session.stage = state.settings.startWith;
+      session.hinted = state.settings.startWith === 'letters';
       renderDrill(sceneKey);
       window.scrollTo(0, 0);
     };
@@ -672,11 +757,18 @@
     if (got) got.onclick = () => mark('got');
     const missed = document.getElementById('missed');
     if (missed) missed.onclick = () => mark('missed');
+    const close = document.getElementById('close');
+    if (close) close.onclick = () => mark('close');
   }
 
   function renderDrillDone(sceneKey) {
-    const got = session.results.filter((r) => r.result === 'got').length;
-    const missedItems = session.results.filter((r) => r.result === 'missed').map((r) => r.item);
+    const count = (r) => session.results.filter((x) => x.result === r).length;
+    const clean = count('got');
+    const redo = session.results.filter((x) => x.result !== 'got').map((x) => x.item);
+    const breakdown = [[clean, 'clean', 'got'], [count('hint'), 'with hint', 'hint'],
+      [count('close'), 'close', 'close'], [count('missed'), 'missed', 'missed']]
+      .filter(([n]) => n).map(([n, label, cls]) => `<span class="pill ${cls}">${n} ${label}</span>`).join('');
+    const startWith = state.settings.startWith;
     app.innerHTML = `
       <header class="bar">
         <a class="icon-btn" href="#/" aria-label="Home">‹</a>
@@ -684,19 +776,90 @@
       </header>
       <main class="page">
         <div class="score">
-          <div class="big-num">${got} / ${session.results.length}</div>
-          <p class="muted">${missedItems.length ? `${plural(missedItems.length, 'line')} to work on` : 'Clean run. Nice.'}</p>
+          <div class="big-num">${clean} / ${session.results.length}</div>
+          <p class="muted">clean</p>
+          <div class="pills">${breakdown}</div>
+          <p class="muted">${redo.length ? `${plural(redo.length, 'line')} to work on` : 'Clean run. Nice.'}</p>
         </div>
-        ${missedItems.length ? '<button class="btn primary block" id="again-missed">Drill the missed lines again</button>' : ''}
+        ${redo.length ? `<button class="btn primary block" id="again-redo">Drill the ${redo.length === 1 ? 'one' : redo.length} that ${redo.length === 1 ? "wasn't" : "weren't"} clean</button>` : ''}
         <button class="btn block" id="again-all">Run it again</button>
         <a class="btn block" href="#/">Back to scenes</a>
       </main>`;
-    const am = document.getElementById('again-missed');
-    if (am) am.onclick = () => {
-      Object.assign(session, { items: missedItems, i: 0, stage: state.settings.startWith, results: [] });
+    const ar = document.getElementById('again-redo');
+    if (ar) ar.onclick = () => {
+      Object.assign(session, { items: redo, i: 0, stage: startWith, hinted: startWith === 'letters', results: [] });
       renderDrill(sceneKey);
     };
     document.getElementById('again-all').onclick = () => startSession(sceneKey, buildItems(sceneKey));
+  }
+
+  // ---------- run lines (learning mode, no scoring) ----------
+  function renderRun(sceneId) {
+    const scene = sceneById(sceneId);
+    const opened = new Map(); // entry id -> 'letters' | 'shown', for lines tapped open
+    const cover = () => state.settings.runCover;
+    const next = { hidden: 'letters', letters: 'shown', shown: null };
+
+    app.innerHTML = `
+      <header class="bar">
+        <a class="icon-btn" href="#/" aria-label="Back">‹</a>
+        <h1>Run: ${esc(scene.name)}</h1>
+        <a class="icon-btn" href="#/drill/${scene.id}" aria-label="Drill this scene" title="Drill this scene">✓</a>
+      </header>
+      <div class="run-controls">
+        <div class="seg" id="cover">
+          <button type="button" data-val="hidden">Hide mine</button>
+          <button type="button" data-val="letters">First letters</button>
+          <button type="button" data-val="shown">Show all</button>
+        </div>
+        <p class="muted small" id="run-tip"></p>
+      </div>
+      <main class="page run">
+        <ol class="script" id="run-script"></ol>
+        <button class="btn block" id="recover" hidden>Cover my lines again</button>
+      </main>`;
+
+    const listEl = document.getElementById('run-script');
+    function draw() {
+      const mode = cover();
+      app.querySelectorAll('#cover button').forEach((b) => b.classList.toggle('on', b.dataset.val === mode));
+      document.getElementById('run-tip').textContent = mode === 'shown'
+        ? 'Read it through, out loud if you can.'
+        : 'Say each of your lines, then tap it to check. Tap again for more.';
+      listEl.innerHTML = scene.entries.map((e) => {
+        if (!e.speaker) return `<li class="entry dir"><em>${esc(e.text)}</em></li>`;
+        const mine = isMine(e);
+        let view = 'full';
+        if (mine && mode !== 'shown') view = opened.get(e.id) || mode;
+        if (view === 'shown') view = 'full';
+        const body = view === 'hidden'
+          ? `<span class="covered">${renderLine(e.text, 'blank')}</span>`
+          : `<span class="what ${view === 'letters' ? 'letters' : ''}">${renderLine(e.text, view === 'letters' ? 'letters' : 'full')}</span>`;
+        return `<li class="entry ${mine ? 'mine tappable' : ''}" ${mine ? `data-id="${e.id}"` : ''}>
+          <span class="who ${speakerClass(e.speaker)}">${esc(e.speaker)}</span>${body}</li>`;
+      }).join('');
+      document.getElementById('recover').hidden = mode === 'shown' || opened.size === 0;
+    }
+
+    document.getElementById('cover').onclick = (ev) => {
+      const b = ev.target.closest('[data-val]');
+      if (!b) return;
+      state.settings.runCover = b.dataset.val;
+      save();
+      opened.clear();
+      draw();
+    };
+    listEl.addEventListener('click', (ev) => {
+      const li = ev.target.closest('[data-id]');
+      if (!li || cover() === 'shown') return;
+      const id = li.dataset.id;
+      const now = opened.get(id) || cover();
+      const to = next[now];
+      if (to) opened.set(id, to); else opened.delete(id); // fully shown -> covered again
+      draw();
+    });
+    document.getElementById('recover').onclick = () => { opened.clear(); draw(); window.scrollTo(0, 0); };
+    draw();
   }
 
   // ---------- settings ----------
@@ -802,7 +965,7 @@
     };
     document.getElementById('import').onchange = (e) => importBackup(e.target.files[0]);
     document.getElementById('reset-progress').onclick = () => {
-      if (!confirm('Clear all got-it/missed history? Your lines stay.')) return;
+      if (!confirm('Clear all drill history (got it, close, missed)? Your lines stay.')) return;
       state.progress = {};
       save();
       toast('Progress reset');
