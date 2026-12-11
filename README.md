@@ -12,6 +12,12 @@ You type in your own lines and the cue before each one, then learn and drill the
 - **Drill:** see the line(s) before yours, say your line, check it, then grade it:
   **Missed**, **Close** (a few words off) or **Got it**. If you peeked at the first-letters
   hint, a "Got it" is recorded as a partial.
+- **Blocking notes:** pencil a note onto any line (yours or anyone's) from the editor or
+  from Run lines, with shorthand buttons (X, DS, SL, "on '…'"…). Shown in Run lines and drills,
+  with toggles to hide them.
+- **Points & rewards:** drilling earns points (more for clean lines, a little even for misses),
+  with bonuses when lines and scenes go solid and for daily streaks. Set your own rewards for a
+  points total, a scene going solid, or being off book.
 - **Order:** in order, shuffled, or weakest first (missed, then close, then hinted).
 - **Progress:** a line is *solid* after two clean runs in a row. Anything partial is
   *shaky*. Each scene shows its solid, shaky, missed and not-yet-drilled counts.
@@ -44,7 +50,9 @@ Then open http://localhost:8000.
 ## Credits
 
 Script text is set in [Courier Prime](https://quoteunquoteapps.com/courierprime/), © The Courier Prime
-Project Authors, used under the SIL Open Font License 1.1 (see `fonts/OFL.txt`).
+Project Authors, used under the SIL Open Font License 1.1 (see `fonts/OFL-CourierPrime.txt`).
+Blocking notes use [Caveat](https://github.com/googlefonts/caveat), © The Caveat Project Authors,
+also under the SIL OFL 1.1 (see `fonts/OFL-Caveat.txt`).
 Switch to a plain sans-serif font in Settings → Font → Clean.
 
 ## Ideas for later

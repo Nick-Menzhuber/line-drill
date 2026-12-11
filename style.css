@@ -1,4 +1,6 @@
-/* Courier Prime, (c) The Courier Prime Project Authors, SIL Open Font License 1.1 (fonts/OFL.txt) */
+/* Courier Prime, (c) The Courier Prime Project Authors, SIL OFL 1.1 (fonts/OFL-CourierPrime.txt)
+   Caveat, (c) The Caveat Project Authors, SIL OFL 1.1 (fonts/OFL-Caveat.txt) */
+@font-face { font-family: "Caveat"; src: url(fonts/Caveat-SemiBold.woff2) format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Regular.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Bold.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
@@ -26,6 +28,8 @@
   --font-clean: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-type: "Courier Prime", "Courier New", Courier, monospace;
   --font: var(--font-type);
+  --font-pencil: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+  --pencil: #5d6470;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -43,6 +47,7 @@
     --bad: #ec7b7b;
     --warn: #e0b45a;
     --warn-soft: #3a3020;
+    --pencil: #a9afba;
     --c0: #7fb0e0;
     --c1: #b79ae0;
     --c2: #7fcbb7;
@@ -51,6 +56,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -290,3 +296,59 @@ html:not(.font-clean) .who { letter-spacing: .02em; font-size: .85rem; }
 .entry .what.letters { word-spacing: .1em; }
 .covered { display: block; color: var(--muted); }
 .page.run { padding-bottom: calc(env(safe-area-inset-bottom) + 60px); }
+
+/* blocking notes: pencil in the margin */
+.blocking {
+  display: block; margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--line);
+  font-family: var(--font-pencil); font-size: 1.22rem; line-height: 1.2; color: var(--pencil);
+  font-style: normal; letter-spacing: 0; word-spacing: 0;
+}
+.ctx .blocking { font-size: 1.12rem; }
+textarea.pencil { font-family: var(--font-pencil); font-size: 1.35rem; line-height: 1.25; color: var(--pencil); }
+.block-line { margin: 8px 0 10px; font-size: .92rem; }
+.block-line .who { display: block; }
+.shorthand { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.shorthand button {
+  font: inherit; font-size: .8rem; padding: 6px 9px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+}
+.run-sub { display: flex; align-items: center; gap: 10px; }
+.run-sub p { flex: 1; }
+.toggle {
+  flex: none; font: inherit; font-size: .8rem; padding: 6px 10px; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--muted);
+}
+.toggle.on { border-color: var(--pencil); color: var(--ink); }
+.entry { position: relative; }
+.pencil-btn {
+  position: absolute; top: 6px; right: 8px; font: inherit; font-size: .75rem; padding: 2px 8px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--pencil); cursor: pointer;
+}
+
+/* points & rewards */
+.points-card { display: block; text-decoration: none; }
+.points-card p { margin: 6px 0 0; }
+.reward-ready { color: var(--me); }
+.earned { font-size: 1.15rem; font-weight: 700; margin: 10px 0 4px; }
+.bonuses { list-style: none; padding: 0; margin: 4px 0 0; color: var(--muted); }
+.bonuses strong { color: var(--good); }
+.section { margin: 18px 0 8px; font-size: .95rem; }
+.rewards { list-style: none; padding: 0; margin: 0; }
+.reward { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; }
+.reward p { margin: 2px 0 6px; }
+.reward.ready { border-color: var(--me); background: var(--me-soft); }
+.reward.claimed { opacity: .65; }
+.small-x { min-width: 30px; height: 30px; font-size: 1rem; color: var(--muted); }
+.how ul { padding-left: 18px; margin: 8px 0 0; }
+.how li { margin-bottom: 6px; }
+.celebrate {
+  text-align: center; background: var(--me-soft); border: 1.5px solid var(--me); border-radius: var(--radius);
+  padding: 16px; margin: 16px 0 0; animation: pop .5s cubic-bezier(.2, 1.6, .4, 1);
+}
+.celebrate h2 { font-size: 1.3rem; margin: 2px 0 6px; }
+.celebrate p { margin: 0; }
+.burst { font-size: 2.4rem; animation: wiggle 1.2s ease-in-out 2; }
+@keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) { .celebrate, .burst { animation: none; } }
+.page.run .entry { padding-right: 52px; }

@@ -32,18 +32,26 @@
     startWith: 'hidden',  // 'hidden' | 'letters'
     order: 'inorder',     // 'inorder' | 'shuffle' | 'weakest'
     runCover: 'hidden',   // Run lines: 'hidden' | 'letters' | 'shown'
+    runBlocking: true,    // Run lines: show blocking notes
+    drillBlocking: 'show', // Drill: 'show' | 'hide' blocking notes
   });
+  const blankPoints = () => ({ total: 0, days: {}, lastDay: '', streak: 0, solidScenes: [] });
   const blank = () => ({
     version: 1, title: '', characters: [], me: '', scenes: [], progress: {},
-    settings: defaultSettings(),
+    settings: defaultSettings(), points: blankPoints(), rewards: [],
+  });
+  // Fill in anything an older save or backup doesn't have yet.
+  const normalize = (data) => ({
+    ...blank(), ...data,
+    settings: { ...defaultSettings(), ...(data.settings || {}) },
+    points: { ...blankPoints(), ...(data.points || {}) },
+    rewards: Array.isArray(data.rewards) ? data.rewards : [],
   });
 
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && s.version === 1) {
-        return { ...blank(), ...s, settings: { ...defaultSettings(), ...(s.settings || {}) } };
-      }
+      if (s && s.version === 1) return normalize(s);
     } catch (e) { /* fall through */ }
     return blank();
   }
@@ -80,6 +88,61 @@
     const st = { total: entries.length, solid: 0, shaky: 0, missed: 0, unseen: 0 };
     for (const e of entries) st[lineStatus(e.id)]++;
     return st;
+  }
+
+  // ---------- points & rewards ----------
+  const POINTS = {
+    got: 10, hint: 6, close: 4, missed: 1, // per graded line
+    newlySolid: 20,                        // a line reaches two clean runs in a row
+    sceneSolid: 100,                       // every one of your lines in a scene is solid (first time)
+    daily: 15, streakStep: 5, streakMax: 50, // first drill of the day, growing with your streak
+  };
+  const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
+  const dayBefore = (d) => {
+    const t = new Date(`${d}T12:00:00`);
+    t.setDate(t.getDate() - 1);
+    return t.toLocaleDateString('en-CA');
+  };
+  const fmt = (n) => n.toLocaleString();
+  function currentStreak() {
+    const { lastDay, streak } = state.points;
+    return lastDay === today() || lastDay === dayBefore(today()) ? streak : 0;
+  }
+  function award(n, why, log) {
+    state.points.total += n;
+    const d = today();
+    state.points.days[d] = (state.points.days[d] || 0) + n;
+    if (log && why) log.push({ n, why });
+  }
+  function dailyBonus(log) {
+    const pts = state.points, d = today();
+    if (pts.lastDay === d) return;
+    pts.streak = pts.lastDay === dayBefore(d) ? pts.streak + 1 : 1;
+    pts.lastDay = d;
+    const n = POINTS.daily + Math.min(POINTS.streakMax, POINTS.streakStep * (pts.streak - 1));
+    award(n, pts.streak > 1 ? `Day ${pts.streak} in a row` : 'First drill today', log);
+  }
+  const allMine = () => state.scenes.flatMap(myEntries);
+  function rewardProgress(r) {
+    if (r.kind === 'points') return { have: state.points.total, need: r.points, unit: 'points' };
+    const lines = r.kind === 'scene' ? (sceneById(r.sceneId) ? myEntries(sceneById(r.sceneId)) : []) : allMine();
+    return { have: lines.filter((e) => lineStatus(e.id) === 'solid').length, need: lines.length, unit: 'lines solid' };
+  }
+  function rewardLabel(r) {
+    if (r.kind === 'points') return `${fmt(r.points)} points`;
+    if (r.kind === 'scene') return `${sceneById(r.sceneId) ? sceneById(r.sceneId).name : 'Deleted scene'} fully solid`;
+    return 'Off book: every line solid';
+  }
+  // Marks newly reached rewards as earned and returns them.
+  function checkRewards() {
+    const fresh = [];
+    for (const r of state.rewards) {
+      if (r.earnedAt) continue;
+      const { have, need } = rewardProgress(r);
+      if (need > 0 && have >= need) { r.earnedAt = Date.now(); fresh.push(r); }
+    }
+    if (fresh.length) save();
+    return fresh;
   }
 
   // ---------- text helpers ----------
@@ -149,6 +212,7 @@
     if (a === 'scene' && c === 'edit' && sceneById(b)) return renderEdit(b);
     if (a === 'drill' && (b === 'all' || sceneById(b))) return renderDrill(b);
     if (a === 'run' && sceneById(b)) return renderRun(b);
+    if (a === 'rewards') return renderRewards();
     if (a === 'settings') return renderSettings();
     return renderHome();
   }
@@ -164,7 +228,7 @@
       const data = JSON.parse(await file.text());
       if (data.version !== 1 || !Array.isArray(data.scenes) || !Array.isArray(data.characters)) throw new Error('bad');
       if (ask && !confirm('Replace everything on this device with this backup?')) return;
-      state = { ...blank(), ...data, settings: { ...defaultSettings(), ...(data.settings || {}) } };
+      state = normalize(data);
       save();
       const n = state.scenes.reduce((k, s) => k + myEntries(s).length, 0);
       toast(`Backup restored: ${plural(n, 'line')} of yours`);
@@ -197,6 +261,8 @@
             there (Settings → Export backup), send the file here, then:</p>
           <label class="btn block">Restore from a backup
             <input type="file" id="s-import" accept="application/json,.json" hidden></label>
+          <p class="muted small">Expected to see your lines already? On iPhone, Safari and the Home
+            Screen icon keep separate copies. Try opening Line Drill the other way.</p>
         </div>`}
       </main>`;
     const charsEl = document.getElementById('s-chars');
@@ -241,9 +307,11 @@
       <main class="page">
         <p class="sub">Playing <strong class="me-name">${esc(state.me)}</strong> ·
           ${plural(totalMine, 'line')} entered</p>
-        ${standalone ? '' : `<div class="tip">Tip: add this page to your Home Screen
-          (Share → Add to Home Screen). It then works offline, and your phone won't clear
-          your lines after a few days without use.</div>`}
+        ${standalone ? '' : `<div class="tip">You're in the browser. If you normally open Line Drill
+          from its Home Screen icon, your lines are saved there, not here.
+          New? Add it to your Home Screen (Share → Add to Home Screen) so it works offline
+          and your phone won't clear your lines.</div>`}
+        ${pointsCard()}
         <ul class="scenes">
           ${state.scenes.map((s) => {
             const st = stats(myEntries(s));
@@ -281,6 +349,85 @@
       go(`#/scene/${s.id}/edit`);
     };
   }
+
+  function pointsCard() {
+    checkRewards();
+    const streak = currentStreak();
+    const earned = state.rewards.filter((r) => r.earnedAt && !r.claimedAt);
+    const upcoming = state.rewards.filter((r) => !r.earnedAt)
+      .map((r) => ({ r, ...rewardProgress(r) }))
+      .sort((a, b) => (b.have / (b.need || 1)) - (a.have / (a.need || 1)));
+    const next = upcoming[0];
+    let line;
+    if (earned.length) {
+      line = `<p class="reward-ready">🎉 Earned: <strong>${esc(earned[0].name)}</strong>${earned.length > 1 ? ` and ${earned.length - 1} more` : ''}. Go treat yourself!</p>`;
+    } else if (next) {
+      const pct = next.need ? Math.min(100, (next.have / next.need) * 100) : 0;
+      const togo = next.unit === 'points' ? `${fmt(Math.max(0, next.need - next.have))} to go` : `${next.have} of ${next.need} lines solid`;
+      line = `<p class="small">Next: <strong>${esc(next.r.name)}</strong> · ${togo}</p>
+        <div class="meter"><span class="solid" style="width:${pct}%"></span></div>`;
+    } else {
+      line = '<p class="small muted">Set yourself a reward →</p>';
+    }
+    return `<a class="card points-card" href="#/rewards">
+      <div class="card-head"><strong>★ ${fmt(state.points.total)} points</strong>
+        <span class="muted small">${streak ? `${streak}-day streak` : 'No streak yet'}</span></div>
+      ${line}</a>`;
+  }
+
+  // ---------- blocking notes (shared dialog) ----------
+  const SHORTHAND = ['X', 'DS', 'US', 'SL', 'SR', 'C', 'DSL', 'DSR', 'USL', 'USR', 'sit', 'stand', 'turn', 'kneel', 'enter', 'exit', "on '…'"];
+  function editBlocking(entry, onDone) {
+    let dlg = document.getElementById('block-dlg');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'block-dlg';
+      document.body.appendChild(dlg);
+    }
+    const who = entry.speaker ? `<span class="who ${speakerClass(entry.speaker)}">${esc(entry.speaker)}</span>` : '';
+    dlg.innerHTML = `<form method="dialog" class="dlg">
+      <h2>Blocking</h2>
+      <p class="block-line">${who}${renderLine(entry.text)}</p>
+      <textarea id="block-text" class="pencil" rows="3" placeholder="e.g. X DSL to cot on 'ocean'">${esc(entry.blocking || '')}</textarea>
+      <div class="shorthand">${SHORTHAND.map((t) => `<button type="button" data-sh="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <div class="row">
+        ${entry.blocking ? '<button class="btn danger" value="clear">Clear</button>' : ''}
+        <span class="spacer"></span>
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok">Save</button>
+      </div>
+    </form>`;
+    const ta = dlg.querySelector('#block-text');
+    const sh = dlg.querySelector('.shorthand');
+    sh.addEventListener('mousedown', (ev) => ev.preventDefault());
+    sh.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-sh]');
+      if (!b) return;
+      const v = ta.value, at = ta.selectionStart, end = ta.selectionEnd;
+      const quoted = b.dataset.sh === "on '…'";
+      const word = quoted ? "on ''" : b.dataset.sh;
+      const pre = at > 0 && !/\s$/.test(v.slice(0, at)) ? ' ' : '';
+      const post = quoted ? '' : ' ';
+      ta.value = v.slice(0, at) + pre + word + post + v.slice(end);
+      const caret = at + pre.length + (quoted ? word.length - 1 : word.length + post.length);
+      ta.setSelectionRange(caret, caret);
+      ta.focus();
+    });
+    dlg.onclose = () => {
+      if (dlg.returnValue === 'ok') {
+        const note = ta.value.trim().replace(/\s+/g, ' ');
+        if (note) entry.blocking = note; else delete entry.blocking;
+      } else if (dlg.returnValue === 'clear') {
+        delete entry.blocking;
+      } else return;
+      save();
+      onDone();
+    };
+    dlg.returnValue = '';
+    dlg.showModal();
+    ta.focus();
+  }
+  const blockingHtml = (e) => (e.blocking ? `<span class="blocking">✎ ${esc(e.blocking)}</span>` : '');
 
   // ---------- edit ----------
   function renderEdit(sceneId) {
@@ -320,7 +467,8 @@
           <button class="btn primary" id="add" type="submit">Add</button>
         </div>
         <div class="composer-actions" id="edit-actions" hidden>
-          <button type="button" class="btn small" id="insert-above">Insert new line above</button>
+          <button type="button" class="btn small" id="blocking">✎ Blocking</button>
+          <button type="button" class="btn small" id="insert-above">Insert line above</button>
           <button type="button" class="btn small danger" id="delete">Delete</button>
           <button type="button" class="btn small" id="cancel">Cancel</button>
         </div>
@@ -354,11 +502,11 @@
           (composer.mode === 'insert' && composer.beforeId === e.id);
         if (!e.speaker) {
           return `<li class="entry dir ${sel ? 'selected' : ''}" data-id="${e.id}">
-            <em>${esc(e.text)}</em></li>`;
+            <em>${esc(e.text)}</em>${blockingHtml(e)}</li>`;
         }
         return `<li class="entry ${isMine(e) ? 'mine' : ''} ${sel ? 'selected' : ''} ${composer.mode === 'insert' && composer.beforeId === e.id ? 'insert-before' : ''}" data-id="${e.id}">
           <span class="who ${speakerClass(e.speaker)}">${esc(e.speaker)}</span>
-          <span class="what">${renderLine(e.text)}</span></li>`;
+          <span class="what">${renderLine(e.text)}</span>${blockingHtml(e)}</li>`;
       }).join('');
     }
 
@@ -486,6 +634,10 @@
     });
 
     document.getElementById('cancel').onclick = resetComposer;
+    document.getElementById('blocking').onclick = () => {
+      const e = scene.entries.find((x) => x.id === composer.id);
+      if (e) editBlocking(e, () => { renderEntries(); toast(e.blocking ? 'Blocking saved' : 'Blocking cleared'); });
+    };
     document.getElementById('delete').onclick = () => {
       const i = scene.entries.findIndex((x) => x.id === composer.id);
       if (i < 0) return;
@@ -637,6 +789,7 @@
         <div class="field">Order ${seg('order', [['inorder', 'In order'], ['weakest', 'Weakest first'], ['shuffle', 'Shuffle']])}</div>
         <div class="field">Your line starts ${seg('startWith', [['hidden', 'Hidden'], ['letters', 'As first letters']])}</div>
         <div class="field">Context before your line ${seg('cueLines', [[1, '1 line'], [2, '2 lines'], [3, '3 lines']])}</div>
+        <div class="field">Blocking notes ${seg('drillBlocking', [['show', 'Show'], ['hide', 'Hide']])}</div>
         <button class="btn primary block" id="start" ${items.length ? '' : 'disabled'}>Start</button>
       </main>`;
     app.querySelectorAll('.seg').forEach((el) => {
@@ -660,6 +813,9 @@
       stage: state.settings.startWith,
       hinted: state.settings.startWith === 'letters',
       results: [],
+      earned: 0,
+      log: [],
+      newRewards: [],
     });
     renderDrill(sceneKey);
   }
@@ -688,6 +844,8 @@
     const n = session.i + 1, total = session.items.length;
     const words = wordCount(entry.text);
     const stage = session.stage;
+    const showBlock = state.settings.drillBlocking !== 'hide';
+    const bk = (e) => (showBlock ? blockingHtml(e) : '');
 
     app.innerHTML = `
       <header class="bar">
@@ -702,8 +860,8 @@
           ${ctx.length ? ctx.map((e, i) => e.speaker
             ? `<p class="ctx ${i === lastSpokenIdx ? 'cue' : ''}">
                  <span class="who ${speakerClass(e.speaker)}">${esc(e.speaker)}</span>
-                 ${renderLine(e.text)}</p>`
-            : `<p class="ctx dir"><em>${esc(e.text)}</em></p>`).join('')
+                 ${renderLine(e.text)}${bk(e)}</p>`
+            : `<p class="ctx dir"><em>${esc(e.text)}</em>${bk(e)}</p>`).join('')
           : `<p class="ctx muted"><em>You open the scene.</em></p>`}
         </div>
         <div class="yours ${stage}" id="yours">
@@ -711,7 +869,8 @@
           ${stage === 'hidden'
             ? `<p class="hidden-line">Say your line… <span class="muted small">(${plural(words, 'word')})</span></p>
                ${hasInlineDirection(entry.text) ? `<p class="line blanked">${renderLine(entry.text, 'blank')}</p>` : ''}`
-            : `<p class="line ${stage}">${renderLine(entry.text, stage === 'letters' ? 'letters' : 'full')}</p>`}
+            : `<p class="line ${stage}">${renderLine(entry.text, stage === 'letters' ? 'letters' : 'full')}</p>
+               ${stage === 'revealed' ? bk(entry) : ''}`}
         </div>
         ${stage === 'revealed' ? `<p class="grade-q muted small">How did it go?${session.hinted ? ' You used the first-letters hint, so “Got it” counts as a partial.' : ''}</p>` : ''}
         <div class="drill-actions">
@@ -738,6 +897,7 @@
     }
     const mark = (grade) => {
       const result = grade === 'got' && session.hinted ? 'hint' : grade;
+      const wasSolid = lineStatus(entry.id) === 'solid';
       const p = state.progress[entry.id] || {};
       for (const k of ['got', 'hint', 'close', 'missed', 'streak']) p[k] = p[k] || 0;
       p[result]++;
@@ -745,7 +905,21 @@
       p.last = result;
       p.at = Date.now();
       state.progress[entry.id] = p;
+      // points
+      const before = state.points.total;
+      dailyBonus(session.log);
+      award(POINTS[result]);
+      if (!wasSolid && lineStatus(entry.id) === 'solid') {
+        award(POINTS.newlySolid, 'A line went solid', session.log);
+        const sc = item.scene, mine = myEntries(sc);
+        if (mine.every((x) => lineStatus(x.id) === 'solid') && !state.points.solidScenes.includes(sc.id)) {
+          state.points.solidScenes.push(sc.id);
+          award(POINTS.sceneSolid, `${sc.name}: every line solid`, session.log);
+        }
+      }
+      session.earned += state.points.total - before;
       save();
+      session.newRewards.push(...checkRewards());
       session.results.push({ item, result });
       session.i++;
       session.stage = state.settings.startWith;
@@ -769,17 +943,32 @@
       [count('close'), 'close', 'close'], [count('missed'), 'missed', 'missed']]
       .filter(([n]) => n).map(([n, label, cls]) => `<span class="pill ${cls}">${n} ${label}</span>`).join('');
     const startWith = state.settings.startWith;
+    // Combine repeated bonuses ("A line went solid" ×3) for the summary.
+    const bonuses = [];
+    for (const b of session.log) {
+      const same = bonuses.find((x) => x.why === b.why);
+      if (same) { same.n += b.n; same.times++; } else bonuses.push({ ...b, times: 1 });
+    }
     app.innerHTML = `
       <header class="bar">
         <a class="icon-btn" href="#/" aria-label="Home">‹</a>
         <h1>Done</h1><span class="icon-btn"></span>
       </header>
       <main class="page">
+        ${session.newRewards.map((r) => `<div class="celebrate">
+          <div class="burst">🎉</div>
+          <p class="small muted">Reward earned</p>
+          <h2>${esc(r.name)}</h2>
+          <p class="small">${esc(rewardLabel(r))}. Go treat yourself!</p>
+        </div>`).join('')}
         <div class="score">
           <div class="big-num">${clean} / ${session.results.length}</div>
           <p class="muted">clean</p>
           <div class="pills">${breakdown}</div>
           <p class="muted">${redo.length ? `${plural(redo.length, 'line')} to work on` : 'Clean run. Nice.'}</p>
+          <p class="earned">+${fmt(session.earned)} points <span class="muted small">· ${fmt(state.points.total)} total</span></p>
+          ${bonuses.length ? `<ul class="bonuses small">${bonuses.map((b) =>
+            `<li>${esc(b.why)}${b.times > 1 ? ` ×${b.times}` : ''} <strong>+${fmt(b.n)}</strong></li>`).join('')}</ul>` : ''}
         </div>
         ${redo.length ? `<button class="btn primary block" id="again-redo">Drill the ${redo.length === 1 ? 'one' : redo.length} that ${redo.length === 1 ? "wasn't" : "weren't"} clean</button>` : ''}
         <button class="btn block" id="again-all">Run it again</button>
@@ -787,7 +976,7 @@
       </main>`;
     const ar = document.getElementById('again-redo');
     if (ar) ar.onclick = () => {
-      Object.assign(session, { items: redo, i: 0, stage: startWith, hinted: startWith === 'letters', results: [] });
+      Object.assign(session, { items: redo, i: 0, stage: startWith, hinted: startWith === 'letters', results: [], earned: 0, log: [], newRewards: [] });
       renderDrill(sceneKey);
     };
     document.getElementById('again-all').onclick = () => startSession(sceneKey, buildItems(sceneKey));
@@ -812,7 +1001,10 @@
           <button type="button" data-val="letters">First letters</button>
           <button type="button" data-val="shown">Show all</button>
         </div>
-        <p class="muted small" id="run-tip"></p>
+        <div class="run-sub">
+          <p class="muted small" id="run-tip"></p>
+          <button type="button" class="toggle" id="run-block">✎ Blocking</button>
+        </div>
       </div>
       <main class="page run">
         <ol class="script" id="run-script"></ol>
@@ -826,8 +1018,13 @@
       document.getElementById('run-tip').textContent = mode === 'shown'
         ? 'Read it through, out loud if you can.'
         : 'Say each of your lines, then tap it to check. Tap again for more.';
+      const showBlock = state.settings.runBlocking;
+      document.getElementById('run-block').classList.toggle('on', showBlock);
+      const pencil = (e) => (showBlock
+        ? `${blockingHtml(e)}<button type="button" class="pencil-btn" data-block="${e.id}" aria-label="${e.blocking ? 'Edit' : 'Add'} blocking">${e.blocking ? '✎' : '+ ✎'}</button>`
+        : '');
       listEl.innerHTML = scene.entries.map((e) => {
-        if (!e.speaker) return `<li class="entry dir"><em>${esc(e.text)}</em></li>`;
+        if (!e.speaker) return `<li class="entry dir"><em>${esc(e.text)}</em>${pencil(e)}</li>`;
         const mine = isMine(e);
         let view = 'full';
         if (mine && mode !== 'shown') view = opened.get(e.id) || mode;
@@ -836,7 +1033,7 @@
           ? `<span class="covered">${renderLine(e.text, 'blank')}</span>`
           : `<span class="what ${view === 'letters' ? 'letters' : ''}">${renderLine(e.text, view === 'letters' ? 'letters' : 'full')}</span>`;
         return `<li class="entry ${mine ? 'mine tappable' : ''}" ${mine ? `data-id="${e.id}"` : ''}>
-          <span class="who ${speakerClass(e.speaker)}">${esc(e.speaker)}</span>${body}</li>`;
+          <span class="who ${speakerClass(e.speaker)}">${esc(e.speaker)}</span>${body}${pencil(e)}</li>`;
       }).join('');
       document.getElementById('recover').hidden = mode === 'shown' || opened.size === 0;
     }
@@ -849,7 +1046,18 @@
       opened.clear();
       draw();
     };
+    document.getElementById('run-block').onclick = () => {
+      state.settings.runBlocking = !state.settings.runBlocking;
+      save();
+      draw();
+    };
     listEl.addEventListener('click', (ev) => {
+      const pb = ev.target.closest('[data-block]');
+      if (pb) {
+        const e = scene.entries.find((x) => x.id === pb.dataset.block);
+        if (e) editBlocking(e, draw);
+        return;
+      }
       const li = ev.target.closest('[data-id]');
       if (!li || cover() === 'shown') return;
       const id = li.dataset.id;
@@ -860,6 +1068,108 @@
     });
     document.getElementById('recover').onclick = () => { opened.clear(); draw(); window.scrollTo(0, 0); };
     draw();
+  }
+
+  // ---------- rewards ----------
+  function renderRewards() {
+    checkRewards();
+    const pts = state.points;
+    const streak = currentStreak();
+    const earned = state.rewards.filter((r) => r.earnedAt && !r.claimedAt);
+    const upcoming = state.rewards.filter((r) => !r.earnedAt);
+    const claimed = state.rewards.filter((r) => r.claimedAt);
+    const nextRound = Math.max(500, Math.ceil((pts.total + 250) / 250) * 250);
+    const card = (r) => {
+      const { have, need, unit } = rewardProgress(r);
+      const pct = need ? Math.min(100, (have / need) * 100) : 0;
+      const status = r.claimedAt
+        ? `<span class="muted small">Claimed ${new Date(r.claimedAt).toLocaleDateString()}</span>`
+        : r.earnedAt
+          ? `<button class="btn small primary" data-claim="${r.id}">I got it! Mark claimed</button>`
+          : `<span class="muted small">${unit === 'points' ? `${fmt(have)} / ${fmt(need)}` : `${have} / ${need}`} ${unit}</span>`;
+      return `<li class="reward ${r.earnedAt && !r.claimedAt ? 'ready' : ''} ${r.claimedAt ? 'claimed' : ''}">
+        <div class="card-head"><strong>${r.earnedAt && !r.claimedAt ? '🎉 ' : ''}${esc(r.name)}</strong>
+          <button class="icon-btn small-x" data-del="${r.id}" aria-label="Delete reward">✕</button></div>
+        <p class="muted small">${esc(rewardLabel(r))}</p>
+        ${r.earnedAt ? '' : `<div class="meter"><span class="solid" style="width:${pct}%"></span></div>`}
+        ${status}
+      </li>`;
+    };
+    app.innerHTML = `
+      <header class="bar">
+        <a class="icon-btn" href="#/" aria-label="Back">‹</a>
+        <h1>Points & rewards</h1><span class="icon-btn"></span>
+      </header>
+      <main class="page">
+        <div class="score">
+          <div class="big-num">★ ${fmt(pts.total)}</div>
+          <p class="muted">${streak ? `${streak}-day streak` : 'No streak yet'} · ${fmt(pts.days[today()] || 0)} today</p>
+        </div>
+        ${earned.length ? `<h2 class="section">Earned</h2><ul class="rewards">${earned.map(card).join('')}</ul>` : ''}
+        <h2 class="section">Working toward</h2>
+        ${upcoming.length ? `<ul class="rewards">${upcoming.map(card).join('')}</ul>`
+          : '<p class="muted small">Nothing yet. Add a treat below: a record, a book, a night out.</p>'}
+        <section class="card">
+          <h2>Add a reward</h2>
+          <label class="field">What's the treat? <input id="r-name" placeholder="e.g. A new record" autocomplete="off"></label>
+          <label class="field">Earn it when…
+            <select id="r-kind">
+              <option value="points">I reach a points total</option>
+              <option value="scene">A scene is fully solid</option>
+              <option value="offbook">I'm off book (every line solid)</option>
+            </select>
+          </label>
+          <label class="field" id="r-points-f">Points <input id="r-points" type="number" inputmode="numeric" min="1" step="50" value="${nextRound}"></label>
+          <label class="field" id="r-scene-f" hidden>Scene
+            <select id="r-scene">${state.scenes.map((sc) => `<option value="${sc.id}">${esc(sc.name)}</option>`).join('')}</select>
+          </label>
+          <button class="btn primary block" id="r-add">Add reward</button>
+        </section>
+        ${claimed.length ? `<h2 class="section">Claimed</h2><ul class="rewards">${claimed.map(card).join('')}</ul>` : ''}
+        <section class="card how">
+          <h2>How points work</h2>
+          <ul class="small">
+            <li>Clean line: <strong>${POINTS.got}</strong> · with hint: <strong>${POINTS.hint}</strong> · close: <strong>${POINTS.close}</strong> · missed: <strong>${POINTS.missed}</strong> (for showing up)</li>
+            <li>A line goes solid (two clean runs in a row): <strong>+${POINTS.newlySolid}</strong></li>
+            <li>A whole scene goes solid, first time: <strong>+${POINTS.sceneSolid}</strong></li>
+            <li>First drill of the day: <strong>+${POINTS.daily}</strong>, plus <strong>${POINTS.streakStep}</strong> more for each day in a row (up to +${POINTS.streakMax} extra)</li>
+          </ul>
+        </section>
+      </main>`;
+    const kind = document.getElementById('r-kind');
+    kind.onchange = () => {
+      document.getElementById('r-points-f').hidden = kind.value !== 'points';
+      document.getElementById('r-scene-f').hidden = kind.value !== 'scene';
+    };
+    document.getElementById('r-add').onclick = () => {
+      const name = document.getElementById('r-name').value.trim();
+      if (!name) return toast('Name your reward first.');
+      const r = { id: uid(), name, kind: kind.value, createdAt: Date.now() };
+      if (r.kind === 'points') {
+        r.points = Math.round(Number(document.getElementById('r-points').value));
+        if (!(r.points > 0)) return toast('Enter a points total.');
+      }
+      if (r.kind === 'scene') {
+        r.sceneId = document.getElementById('r-scene').value;
+        if (!r.sceneId) return toast('Add a scene first.');
+      }
+      state.rewards.push(r);
+      save();
+      const fresh = checkRewards();
+      toast(fresh.includes(r) ? 'Already earned! Go treat yourself.' : 'Reward added');
+      renderRewards();
+    };
+    app.querySelectorAll('[data-claim]').forEach((b) => b.onclick = () => {
+      const r = state.rewards.find((x) => x.id === b.dataset.claim);
+      if (r) { r.claimedAt = Date.now(); save(); toast('Enjoy it!'); renderRewards(); }
+    });
+    app.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => {
+      const r = state.rewards.find((x) => x.id === b.dataset.del);
+      if (!r || !confirm(`Delete the reward "${r.name}"?`)) return;
+      state.rewards = state.rewards.filter((x) => x !== r);
+      save();
+      renderRewards();
+    });
   }
 
   // ---------- settings ----------
@@ -965,7 +1275,7 @@
     };
     document.getElementById('import').onchange = (e) => importBackup(e.target.files[0]);
     document.getElementById('reset-progress').onclick = () => {
-      if (!confirm('Clear all drill history (got it, close, missed)? Your lines stay.')) return;
+      if (!confirm('Clear all drill history (got it, close, missed)? Your lines, points and rewards stay.')) return;
       state.progress = {};
       save();
       toast('Progress reset');
