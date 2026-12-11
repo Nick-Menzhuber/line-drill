@@ -18,6 +18,8 @@ You type in your own lines and the cue before each one, then learn and drill the
 - **Points & rewards:** drilling earns points (more for clean lines, a little even for misses),
   with bonuses when lines and scenes go solid and for daily streaks. Set your own rewards for a
   points total, a scene going solid, or being off book.
+- **Word by word:** in a drill, tap your line (or **Next word**) to uncover it one word at a
+  time. Handy for long speeches; counts as a hint, like first letters.
 - **Order:** in order, shuffled, or weakest first (missed, then close, then hinted).
 - **Progress:** a line is *solid* after two clean runs in a row. Anything partial is
   *shaky*. Each scene shows its solid, shaky, missed and not-yet-drilled counts.

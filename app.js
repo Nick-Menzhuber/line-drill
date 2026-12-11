@@ -189,8 +189,38 @@
       }).join('');
     }).join('');
   }
-  const wordCount = (text) => segments(text)
-    .filter((x) => !x.paren).reduce((n, x) => n + wordsIn(x.text), 0);
+  // Words in the order they're spoken, skipping (directions). Used for counts and word-by-word reveal.
+  const isWord = (tok) => /[\p{L}\p{N}]/u.test(tok);
+  const wordCount = (text) => segments(text).filter((x) => !x.paren)
+    .flatMap((x) => emphParts(x.text)).flatMap((part) => part.text.split(/\s+/)).filter(isWord).length;
+  // Show the first k words; the rest as first letters (base 'letters') or as word-count gaps.
+  function renderPartial(text, k, base) {
+    let i = 0;
+    return segments(text).map((seg) => {
+      if (seg.paren) return `<em class="paren">${esc(seg.text.replace(/\*/g, ''))}</em>`;
+      let out = '', gap = 0; // gap: covered words not yet written, carried across italic runs
+      const flush = () => {
+        if (gap) out += `<span class="blank">${plural(gap, 'word')}</span> `;
+        gap = 0;
+      };
+      for (const part of emphParts(seg.text)) {
+        let piece = '';
+        const put = () => { if (piece) out += part.em ? `<em class="emph">${piece}</em>` : piece; piece = ''; };
+        for (const tok of part.text.split(/(\s+)/)) {
+          if (!tok) continue;
+          if (!isWord(tok)) { if (!gap) piece += esc(tok); continue; }
+          if (i++ < k) {
+            if (gap) { put(); flush(); }
+            piece += `<span class="${i === k ? 'just' : ''}">${esc(tok)}</span>`;
+          } else if (base === 'letters') piece += esc(firstLetters(tok));
+          else gap++;
+        }
+        put();
+      }
+      flush();
+      return out;
+    }).join('');
+  }
 
   function speakerClass(name) {
     if (!name) return 'dir';
@@ -812,6 +842,7 @@
       i: 0,
       stage: state.settings.startWith,
       hinted: state.settings.startWith === 'letters',
+      words: 0,
       results: [],
       earned: 0,
       log: [],
@@ -866,19 +897,24 @@
         </div>
         <div class="yours ${stage}" id="yours">
           <span class="who me">${esc(state.me)}</span>
-          ${stage === 'hidden'
-            ? `<p class="hidden-line">Say your line… <span class="muted small">(${plural(words, 'word')})</span></p>
-               ${hasInlineDirection(entry.text) ? `<p class="line blanked">${renderLine(entry.text, 'blank')}</p>` : ''}`
-            : `<p class="line ${stage}">${renderLine(entry.text, stage === 'letters' ? 'letters' : 'full')}</p>
-               ${stage === 'revealed' ? bk(entry) : ''}`}
+          ${stage === 'revealed'
+            ? `<p class="line revealed">${renderLine(entry.text)}</p>${bk(entry)}`
+            : session.words > 0
+              ? `<p class="line partial ${stage}">${renderPartial(entry.text, session.words, stage)}</p>
+                 <p class="muted small word-count">${session.words} of ${words} · tap for the next word</p>`
+              : stage === 'letters'
+                ? `<p class="line letters">${renderLine(entry.text, 'letters')}</p>`
+                : `<p class="hidden-line">Say your line… <span class="muted small">(${plural(words, 'word')} · tap for one word at a time)</span></p>
+                   ${hasInlineDirection(entry.text) ? `<p class="line blanked">${renderLine(entry.text, 'blank')}</p>` : ''}`}
         </div>
-        ${stage === 'revealed' ? `<p class="grade-q muted small">How did it go?${session.hinted ? ' You used the first-letters hint, so “Got it” counts as a partial.' : ''}</p>` : ''}
+        ${stage === 'revealed' ? `<p class="grade-q muted small">How did it go?${session.hinted ? ' You used a hint, so “Got it” counts as a partial.' : ''}</p>` : ''}
         <div class="drill-actions">
           ${stage === 'revealed'
             ? `<button class="btn big miss" id="missed">Missed</button>
                <button class="btn big close" id="close">Close<small>a few words off</small></button>
                <button class="btn big got" id="got">Got it${session.hinted ? '<small>with hint</small>' : ''}</button>`
-            : `${stage === 'hidden' ? '<button class="btn big" id="hint">First letters</button>' : ''}
+            : `${stage === 'hidden' && !session.words ? '<button class="btn big" id="hint">First letters</button>' : ''}
+               <button class="btn big" id="next-word">Next word</button>
                <button class="btn big primary" id="reveal">Show line</button>`}
         </div>
       </main>`;
@@ -892,9 +928,15 @@
     if (hint) hint.onclick = () => setStage('letters');
     const reveal = document.getElementById('reveal');
     if (reveal) reveal.onclick = () => setStage('revealed');
-    if (stage !== 'revealed') {
-      document.getElementById('yours').onclick = () => setStage(stage === 'hidden' ? 'letters' : 'revealed');
-    }
+    const nextWord = () => {
+      session.hinted = true;
+      session.words++;
+      if (session.words >= words) return setStage('revealed');
+      renderDrillCard(sceneKey);
+    };
+    const nw = document.getElementById('next-word');
+    if (nw) nw.onclick = nextWord;
+    if (stage !== 'revealed') document.getElementById('yours').onclick = nextWord;
     const mark = (grade) => {
       const result = grade === 'got' && session.hinted ? 'hint' : grade;
       const wasSolid = lineStatus(entry.id) === 'solid';
@@ -924,6 +966,7 @@
       session.i++;
       session.stage = state.settings.startWith;
       session.hinted = state.settings.startWith === 'letters';
+      session.words = 0;
       renderDrill(sceneKey);
       window.scrollTo(0, 0);
     };
@@ -976,7 +1019,7 @@
       </main>`;
     const ar = document.getElementById('again-redo');
     if (ar) ar.onclick = () => {
-      Object.assign(session, { items: redo, i: 0, stage: startWith, hinted: startWith === 'letters', results: [], earned: 0, log: [], newRewards: [] });
+      Object.assign(session, { items: redo, i: 0, stage: startWith, hinted: startWith === 'letters', words: 0, results: [], earned: 0, log: [], newRewards: [] });
       renderDrill(sceneKey);
     };
     document.getElementById('again-all').onclick = () => startSession(sceneKey, buildItems(sceneKey));
